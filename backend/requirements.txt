@@ -42,8 +42,11 @@ google-genai>=0.3.0
 
 # --- Repository ingestion / parsing -----------------------------------
 GitPython>=3.1.43
-tree-sitter>=0.21.3
-tree-sitter-languages>=1.10.2
+# Pin tree-sitter to the 0.21.x line that matches the binary ABI of
+# `tree-sitter-languages` 1.10.2. Newer tree-sitter (0.22+) introduces a
+# Parser API change that breaks `get_parser()` from tree-sitter-languages.
+tree-sitter==0.21.3
+tree-sitter-languages==1.10.2
 
 # --- Dev / test tooling ------------------------------------------------
 pytest>=8.0.0
