@@ -1,62 +1,57 @@
-import { useEffect } from 'react';
-import '@/App.css';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import axios from 'axios';
-import { HOME } from '@/constants/testIds';
+import { useEffect } from "react";
+import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "./store/auth";
+import AuthPage from "./pages/AuthPage";
+import Dashboard from "./pages/Dashboard";
+import Repositories from "./pages/Repositories";
+import RepoDetail from "./pages/RepoDetail";
+import MemoryPage from "./pages/MemoryPage";
+import AppLayout from "./layouts/AppLayout";
+import { toast } from "sonner";
 
-// Vite exposes env vars prefixed with VITE_ on `import.meta.env`.
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || '';
-const API = `${BACKEND_URL}/api`;
-
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      // eslint-disable-next-line no-console
-      console.log(response.data.message);
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.error(e, 'errored out requesting / api');
-    }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
-  return (
-    <div>
-      <header className="App-header">
-        <a
-          data-testid={HOME.projectLink}
-          className="App-link"
-          href="https://github.com/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img
-            alt="Project logo"
-            src="https://avatars.githubusercontent.com/u/9919?s=120&v=4"
-          />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
-
-function App() {
-  return (
-    <div className="App">
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </div>
-  );
+function Protected({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="min-h-screen flex items-center justify-center text-white/40 text-sm">Loading…</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  return children;
 }
 
-export default App;
+function GoogleCallback() {
+  const navigate = useNavigate();
+  const { googleExchange } = useAuth();
+  useEffect(() => {
+    const fragment = window.location.hash;
+    const sid = new URLSearchParams(fragment.replace(/^#/, "?")).get("session_id");
+    if (!sid) { navigate("/login"); return; }
+    googleExchange(sid)
+      .then(() => { toast.success("Signed in with Google"); navigate("/dashboard"); })
+      .catch((e) => { toast.error("Google sign-in failed"); navigate("/login"); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <div className="min-h-screen flex items-center justify-center text-white/40 text-sm">Completing Google sign-in…</div>;
+}
+
+export default function App() {
+  const { init, loading } = useAuth();
+  const location = useLocation();
+  useEffect(() => { init(); /* eslint-disable-next-line */ }, []);
+
+  if (loading && location.pathname !== "/login" && location.pathname !== "/auth/callback") {
+    return <div className="min-h-screen flex items-center justify-center text-white/40 text-sm">Booting CodeOS AI…</div>;
+  }
+
+  return (
+    <Routes>
+      <Route path="/login" element={<AuthPage />} />
+      <Route path="/auth/callback" element={<GoogleCallback />} />
+      <Route element={<Protected><AppLayout /></Protected>}>
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/repositories" element={<Repositories />} />
+        <Route path="/repositories/:id" element={<RepoDetail />} />
+        <Route path="/memory" element={<MemoryPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    </Routes>
+  );
+}

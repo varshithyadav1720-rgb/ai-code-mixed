@@ -1,0 +1,41 @@
+{
+  "summary": "Post-merge validation of CodeOS AI 0.1.0 (original feature set + standalone migration) is GREEN end-to-end. Backend boots as 'CodeOS AI' v0.1.0 via uvicorn server:app (server.py re-exports app.main:app); internal OpenAPI lists all 39 /api routes including auth, repos, graph, chat, stats, reviews, architecture, docs, memory and timeline. 15/15 backend pytest tests pass: GET /api/ returns the expected {name, version, status} payload; /api/auth/signup + /login + /me work and never leak password_hash; short-password signup returns 400; duplicate signup returns 409; /api/auth/google returns 501 with a clear 'Google sign-in is not configured' detail; /api/repos, /api/stats, /api/memory and /api/memory/stats are auth-gated and respond 200 for authenticated callers and 401/403 without a token. Frontend preview is served by Vite (HTML contains /@vite/client, title 'CodeOS AI — Code Intelligence Platform'); no forbidden strings (react-scripts, craco, @emergentbase, emergent-main.js, posthog, auth.emergentagent.com) present. Login page exposes all required data-testids; Google button only fires a toast (no Emergent redirect); UI signup flow navigates to /dashboard and side-nav routes to /repositories and /memory without 404. No CORS errors, no /api/* 4xx-5xx in the browser network log.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/docs & /openapi.json", "issue": "Reachable only on http://localhost:8001 (verified). The Emergent preview ingress proxies /api/* only, so https://<preview>/docs falls through to the Vite SPA. Same known limitation as iteration_1. Mitigation: mount FastAPI with docs_url='/api/docs', openapi_url='/api/openapi.json' if public Swagger is desired."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_codeos_api.py",
+    "/app/backend/tests/test_migration_smoke.py",
+    "/app/test_reports/pytest/codeos_api.xml"
+  ],
+  "action_items": [
+    "(Optional) Move FastAPI docs under /api so Swagger is reachable through the preview ingress (docs_url='/api/docs', openapi_url='/api/openapi.json').",
+    "(Optional) Add v7_startTransition + v7_relativeSplatPath future flags to <BrowserRouter> in src/main.jsx to silence React Router v6→v7 warnings observed in console (cosmetic).",
+    "(Pre-prod) Replace JWT_SECRET='change-me-to-a-long-random-secret' in backend/.env before any non-preview deployment.",
+    "(Reminder) LLM-dependent routes (chat, docs/generate, reviews) were not exercised because GEMINI_API_KEY is empty by design; verify after the operator supplies a key."
+  ],
+  "critical_code_review_comments": [
+    "backend/tests/test_migration_smoke.py is now STALE: it hits GET /api/ expecting {message: 'Hello World'} and POST/GET /api/status which no longer exist in the merged app. It will fail if re-run. Delete it or rewrite against the CodeOS API (test_codeos_api.py supersedes it).",
+    "backend/.env still ships GEMINI_MODEL='gemini-2.0-flash-exp' while the merge brief states the LLM provider is 'Gemini 2.5 Pro' (chat_compat.py). Align the .env default with 'gemini-2.5-pro' (or 'gemini-2.0-flash-exp' if intentional) to avoid surprises when GEMINI_API_KEY is later set.",
+    "frontend/.env declares VITE_BACKEND_URL (used by lib/api.js via import.meta.env). The brief lists this URL as an allowed Emergent reference, so this is acceptable, but document that this is the only remaining auth.emergentagent.com-domain reference in the codebase.",
+    "auth.py google endpoint detail message is good; consider also returning the same 501 (instead of raising) when GOOGLE_CLIENT_ID/SECRET are present but the OAuth flow is still unimplemented (currently the second raise has a slightly different detail string)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_codeos_api.py (new — 15 tests covering bootstrap, OpenAPI route coverage, auth contract incl. 400/409/501, and auth-gated repos/stats/memory)"
+  ],
+  "success_rate": {"backend": "100% (15/15 pytest)", "frontend": "100% (login render, Google toast, signup→/dashboard, /repositories, /memory)"},
+  "test_credentials": "No pre-seeded credentials required. Tests create disposable users via POST /api/auth/signup with email=merge_test_<rand>@example.com / password=Passw0rd123 / name='Merge Test'. /app/memory/test_credentials.md is empty (only header comments).",
+  "seed_data_creation": "Backend pytest run created multiple disposable users in the 'users' collection (merge_test_*@example.com, shortpw_*@example.com). UI run created merge_ui_<rand>@example.com. Safe to leave or purge.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Merge validation green. server.py re-exports app.main:app (CodeOS AI v0.1.0). All 39 /api routes mounted. LLM endpoints (chat, docs/generate, reviews) intentionally NOT tested — they require GEMINI_API_KEY. test_codeos_api.py is the canonical post-merge contract suite; test_migration_smoke.py is now stale (still references the pre-merge /api/status endpoints) and should be removed by the main agent or replaced. Preview ingress proxies /api/* only — Swagger at /docs is local-only by design. Frontend is Vite on PORT=3000 under supervisor; allowedHosts=true must remain.",
+  "rca of the issue": "No new bugs. test_migration_smoke.py would fail under the merged backend because /api/status was replaced by the full CodeOS router tree — recommend the main agent delete that file (test_codeos_api.py covers everything relevant)."
+}
