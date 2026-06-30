@@ -8,6 +8,10 @@ ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
 
+def _bool(name: str, default: str = "0") -> bool:
+    return os.environ.get(name, default).strip().lower() in {"1", "true", "yes", "on"}
+
+
 class Settings:
     # Mongo
     MONGO_URL: str = os.environ["MONGO_URL"]
@@ -17,6 +21,14 @@ class Settings:
     JWT_SECRET: str = os.environ.get("JWT_SECRET", "dev-secret")
     JWT_ALGORITHM: str = os.environ.get("JWT_ALGORITHM", "HS256")
     JWT_EXPIRY_HOURS: int = int(os.environ.get("JWT_EXPIRY_HOURS", "168"))
+
+    # Session cookie. Auth tokens are issued as HttpOnly cookies so they
+    # cannot be read by JS (XSS-resistant). The Authorization header path
+    # is still accepted (for curl / tests / programmatic clients).
+    COOKIE_NAME: str = os.environ.get("AUTH_COOKIE_NAME", "codeos_token")
+    COOKIE_SECURE: bool = _bool("AUTH_COOKIE_SECURE", "0")
+    COOKIE_SAMESITE: str = os.environ.get("AUTH_COOKIE_SAMESITE", "lax").lower()
+    COOKIE_DOMAIN: str | None = os.environ.get("AUTH_COOKIE_DOMAIN") or None
 
     # LLM (Gemini via google-genai). The legacy `EMERGENT_LLM_KEY` name is
     # still read for backwards compatibility with existing .env files but
@@ -46,7 +58,9 @@ class Settings:
     STORAGE_PATH: str = os.environ.get("STORAGE_PATH", str(ROOT / "uploads"))
 
     # CORS
-    CORS_ORIGINS: list[str] = os.environ.get("CORS_ORIGINS", "*").split(",")
+    CORS_ORIGINS: list[str] = [
+        o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()
+    ] or ["*"]
 
 
 settings = Settings()

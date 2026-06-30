@@ -1,46 +1,50 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
 
-export const useAuth = create((set, get) => ({
+// Auth state lives in memory only. Persistence is done by the backend's
+// HttpOnly cookie (`codeos_token`), which is XSS-resistant. `init()`
+// asks the backend "who am I?" — if the cookie is valid we get the user,
+// otherwise we show the login screen.
+export const useAuth = create((set) => ({
   user: null,
-  token: localStorage.getItem("codeos_token"),
   loading: true,
 
   init: async () => {
-    const token = localStorage.getItem("codeos_token");
-    if (!token) { set({ loading: false }); return; }
     try {
       const r = await api.get("/auth/me");
-      set({ user: r.data.user, token, loading: false });
+      set({ user: r.data.user, loading: false });
     } catch {
-      localStorage.removeItem("codeos_token");
-      set({ user: null, token: null, loading: false });
+      set({ user: null, loading: false });
     }
   },
 
   login: async (email, password) => {
     const r = await api.post("/auth/login", { email, password });
-    localStorage.setItem("codeos_token", r.data.token);
-    set({ user: r.data.user, token: r.data.token });
+    set({ user: r.data.user });
     return r.data.user;
   },
 
   signup: async (email, password, name) => {
     const r = await api.post("/auth/signup", { email, password, name });
-    localStorage.setItem("codeos_token", r.data.token);
-    set({ user: r.data.user, token: r.data.token });
+    set({ user: r.data.user });
     return r.data.user;
   },
 
   googleExchange: async (sessionId) => {
     const r = await api.post("/auth/google", { session_id: sessionId });
-    localStorage.setItem("codeos_token", r.data.token);
-    set({ user: r.data.user, token: r.data.token });
+    set({ user: r.data.user });
     return r.data.user;
   },
 
-  logout: () => {
-    localStorage.removeItem("codeos_token");
-    set({ user: null, token: null });
+  logout: async () => {
+    try {
+      await api.post("/auth/logout");
+    } catch (err) {
+      // Logging out should never throw at the UI; cookies will eventually
+      // expire even if the request failed.
+      // eslint-disable-next-line no-console
+      console.warn("Logout request failed:", err);
+    }
+    set({ user: null });
   },
 }));

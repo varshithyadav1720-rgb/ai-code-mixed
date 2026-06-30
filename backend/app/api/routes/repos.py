@@ -1,5 +1,6 @@
 """Repository routes: upload, list, status, delete, reingest."""
 from __future__ import annotations
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks, Form
 from pydantic import BaseModel
 
@@ -115,7 +116,7 @@ async def reingest(repo_id: str, bg: BackgroundTasks, user: User = Depends(get_c
             # quick path: parse without re-extracting
             async def _runner():
                 await ingest._update(repo.id, RepoStatus.PARSING, 25, "Reparsing")
-                parsed = await __import__("asyncio").to_thread(ingest.parser.parse_repo, local)
+                parsed = await asyncio.to_thread(ingest.parser.parse_repo, local)
                 from ...core.models.repository import RepoStats
                 nodes, edges = ingest.builder.build(repo.id, parsed)
                 await ingest.graph.upsert_nodes(nodes); await ingest.graph.upsert_edges(edges)

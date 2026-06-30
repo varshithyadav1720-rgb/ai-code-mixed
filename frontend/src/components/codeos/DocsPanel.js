@@ -32,11 +32,15 @@ export default function DocsPanel({ repoId, repoReady }) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${active}.md`; a.click();
   };
   const dlZip = async () => {
-    const token = localStorage.getItem("codeos_token");
     const url = `${API}/repos/${repoId}/docs/export`;
-    const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    const b = await r.blob(); const a = document.createElement("a");
-    a.href = URL.createObjectURL(b); a.download = "docs.zip"; a.click();
+    // `credentials: 'include'` sends the HttpOnly auth cookie set by the
+    // backend on login — no need to read the JWT from JS-land.
+    const r = await fetch(url, { credentials: "include" });
+    const b = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = "docs.zip";
+    a.click();
   };
 
   const current = docs[active];

@@ -1,6 +1,7 @@
-"""FastAPI dependencies: current_user from JWT."""
+"""FastAPI dependencies: current_user from JWT (cookie OR Bearer header)."""
 from __future__ import annotations
-from fastapi import Depends, HTTPException, Header
+from fastapi import Cookie, Depends, Header, HTTPException
+from ..core.config import settings
 from ..core.security import decode_token
 from ..core.models.user import User
 from ..core.container import (
@@ -13,10 +14,24 @@ from ..services.retrieval_service import RetrievalService
 from ..services.chat_service import ChatService
 
 
-async def get_current_user(authorization: str | None = Header(default=None)) -> User:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="Missing bearer token")
-    token = authorization.split(" ", 1)[1].strip()
+def _extract_token(
+    authorization: str | None,
+    cookie_token: str | None,
+) -> str:
+    # Prefer the Authorization header (used by curl / tests / API clients);
+    # fall back to the HttpOnly auth cookie used by the browser frontend.
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization.split(" ", 1)[1].strip()
+    if cookie_token:
+        return cookie_token.strip()
+    raise HTTPException(status_code=401, detail="Missing bearer token")
+
+
+async def get_current_user(
+    authorization: str | None = Header(default=None),
+    codeos_token: str | None = Cookie(default=None, alias=settings.COOKIE_NAME),
+) -> User:
+    token = _extract_token(authorization, codeos_token)
     try:
         payload = decode_token(token)
     except Exception:

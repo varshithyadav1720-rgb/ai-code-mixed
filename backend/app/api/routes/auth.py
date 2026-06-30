@@ -1,4 +1,4 @@
-"""Auth routes: signup, login, google session, me.
+"""Auth routes: signup, login, google session, me, logout.
 
 The original implementation called the Emergent demo backend to verify a
 Google session. As part of the standalone migration that runtime dependency
@@ -6,11 +6,15 @@ was removed; the `/auth/google` endpoint stays in place (so the frontend
 contract is unchanged) but it now responds with **501 Not Implemented**
 until valid `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are configured.
 
-JWT email / password authentication (signup + login + me) is fully wired
-and is the recommended path until you wire up real Google OAuth.
+JWT email / password authentication (signup + login + me + logout) is fully
+wired and is the recommended path until you wire up real Google OAuth.
+
+Tokens are issued **both** as a JSON `token` field (for curl / tests /
+programmatic clients) and as an HttpOnly cookie (used by the browser
+frontend, XSS-resistant).
 """
 from __future__ import annotations
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, EmailStr
 
 from ..deps import get_auth_service, get_current_user
@@ -36,17 +40,41 @@ class GoogleIn(BaseModel):
     session_id: str
 
 
+def _set_auth_cookie(response: Response, token: str) -> None:
+    """Issue the auth cookie alongside the JSON token field."""
+    response.set_cookie(
+        key=settings.COOKIE_NAME,
+        value=token,
+        max_age=settings.JWT_EXPIRY_HOURS * 3600,
+        httponly=True,
+        secure=settings.COOKIE_SECURE,
+        samesite=settings.COOKIE_SAMESITE,
+        domain=settings.COOKIE_DOMAIN,
+        path="/",
+    )
+
+
 @router.post("/signup")
-async def signup(body: SignupIn, svc: AuthService = Depends(get_auth_service)):
+async def signup(
+    body: SignupIn,
+    response: Response,
+    svc: AuthService = Depends(get_auth_service),
+):
     if len(body.password) < 6:
         raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
     token, user = await svc.signup(body.email, body.password, body.name)
+    _set_auth_cookie(response, token)
     return {"token": token, "user": user.model_dump(exclude={"password_hash"})}
 
 
 @router.post("/login")
-async def login(body: LoginIn, svc: AuthService = Depends(get_auth_service)):
+async def login(
+    body: LoginIn,
+    response: Response,
+    svc: AuthService = Depends(get_auth_service),
+):
     token, user = await svc.login(body.email, body.password)
+    _set_auth_cookie(response, token)
     return {"token": token, "user": user.model_dump(exclude={"password_hash"})}
 
 
@@ -73,6 +101,17 @@ async def google(body: GoogleIn, svc: AuthService = Depends(get_auth_service)):
         status_code=status.HTTP_501_NOT_IMPLEMENTED,
         detail="Standalone Google OAuth flow not yet implemented.",
     )
+
+
+@router.post("/logout")
+async def logout(response: Response):
+    """Clear the auth cookie. Always succeeds — idempotent."""
+    response.delete_cookie(
+        key=settings.COOKIE_NAME,
+        domain=settings.COOKIE_DOMAIN,
+        path="/",
+    )
+    return {"ok": True}
 
 
 @router.get("/me")
