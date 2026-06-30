@@ -1,0 +1,37 @@
+{
+  "summary": "Migration validation (CRA+CRACO+Yarn -> Vite+npm; emergentintegrations -> google-genai) verified end-to-end. Backend API (GET /api/, POST /api/status, GET /api/status) returns expected payloads via preview URL. Frontend served by Vite dev server (contains /@vite/client and /@react-refresh), renders 'Building something incredible ~!', exposes data-testid 'home-project-link', and successfully calls GET /api/ from the browser (console logs 'Hello World'). No forbidden strings (react-scripts, craco, @emergentbase, home-emergent-link, posthog, 'Made with Emergent') present in served HTML. All 4 pytest smoke tests pass.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/docs", "issue": "Swagger UI at https://<preview>/docs is NOT reachable through the Emergent preview proxy because the Kubernetes ingress only routes paths under /api to the backend. Hitting /docs at the preview URL falls through to the Vite SPA (200 OK but Vite HTML, no Swagger UI). Swagger UI is reachable directly on the container at http://localhost:8001/docs (verified) and on any developer's local machine. This is a platform routing constraint, not a code regression. If /docs needs to be publicly accessible, expose it under /api (e.g. mount FastAPI with docs_url='/api/docs') or document the limitation."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_migration_smoke.py",
+    "/app/test_reports/pytest/migration_smoke.xml"
+  ],
+  "action_items": [
+    "Optional: if you want Swagger UI to be reachable via the preview URL, move it under the /api prefix (e.g. FastAPI(docs_url='/api/docs', openapi_url='/api/openapi.json')). Otherwise document that /docs is local-only."
+  ],
+  "critical_code_review_comments": [
+    "server.py: only GET / on the api_router; consider also exposing a lightweight /api/health endpoint for k8s/liveness probes (currently the same / endpoint doubles as health which is fine but conventional).",
+    "server.py uses the deprecated @app.on_event('shutdown') hook (Starlette/FastAPI now recommends the lifespan context manager). Not blocking, but worth migrating before bumping FastAPI further.",
+    "App.jsx routes nest <Route index element={<Home/>}/> inside <Route path='/' element={<Home/>}/> but Home does not render an <Outlet/>, so the index child is effectively dead code. Harmless but should be cleaned up.",
+    "Backend .env ships placeholder secrets (JWT_SECRET='change-me-...'). Acceptable for the preview but flag for production deploy."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_migration_smoke.py"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Not applicable - no authenticated endpoints exercised in this migration scope.",
+  "seed_data_creation": "Two TEST_-prefixed StatusCheck rows were inserted via POST /api/status during the run. Safe to leave or purge from the status_checks collection.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Migration is complete and validated. server.py only exposes 3 routes (GET /api/, POST/GET /api/status). Frontend is Vite (npm run dev under supervisor on PORT=3000 in preview). Vite allowedHosts=true is required so the preview proxy host is accepted. /docs is only reachable internally because the ingress only forwards /api/*. test_migration_smoke.py uses REACT_APP_BACKEND_URL / VITE_BACKEND_URL env vars with the preview URL as fallback.",
+  "rca of the issue": "No bug filed in this run. /docs not being reachable from the preview URL is a known limitation of the Emergent preview ingress (only /api/* is proxied to backend); root URL and other paths are served by the frontend. Mitigation: either accept the local-only Swagger UI, or move docs/openapi under /api."
+}
